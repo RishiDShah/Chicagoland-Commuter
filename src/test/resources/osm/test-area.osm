@@ -19,6 +19,7 @@
   <node id="23" lat="41.8720" lon="-87.6470"/>  <!-- Halsted & Polk -->
   <node id="24" lat="41.8745" lon="-87.6500"/>  <!-- UIC -->
   <node id="25" lat="41.8790" lon="-87.6470"/>
+  <node id="26" lat="41.8890" lon="-87.6400"/>  <!-- River North -->
 
   <way id="100"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/>
     <tag k="highway" v="primary"/><tag k="name" v="Lake St"/></way>
@@ -38,4 +39,6 @@
     <tag k="highway" v="residential"/><tag k="name" v="Harrison St"/></way>
   <way id="108"><nd ref="23"/><nd ref="24"/>
     <tag k="highway" v="residential"/><tag k="name" v="Polk St"/></way>
+  <way id="109"><nd ref="26"/><nd ref="20"/>
+    <tag k="highway" v="residential"/><tag k="name" v="Canal St North"/></way>
 </osm>

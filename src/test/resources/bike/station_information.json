@@ -1,0 +1,5 @@
+{"data":{"stations":[
+ {"station_id":"1","name":"Canal St & Kinzie St","lat":41.8888,"lon":-87.6402,"capacity":15},
+ {"station_id":"2","name":"Clinton St & Van Buren St","lat":41.8757,"lon":-87.6412,"capacity":20},
+ {"station_id":"3","name":"Removed Station","lat":41.88,"lon":-87.64,"capacity":10}
+]}}

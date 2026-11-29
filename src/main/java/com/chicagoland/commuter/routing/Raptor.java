@@ -50,6 +50,15 @@ public final class Raptor {
      * @param egress stops you can finish at, with the walking time from each to the destination
      */
     public List<Journey> search(Map<Integer, Integer> access, int depart, Map<Integer, Integer> egress) {
+        return search(access, depart, egress, true);
+    }
+
+    /**
+     * Same, but with {@code allowNoRide = false} every journey must use at least one vehicle. Used when the
+     * way to the first stop isn't walking (driving, Divvy), so "get there, then walk" isn't a transit trip.
+     */
+    public List<Journey> search(Map<Integer, Integer> access, int depart, Map<Integer, Integer> egress,
+                                boolean allowNoRide) {
         int n = tt.stopCount();
         int rounds = MAX_ROUNDS + 1;
         int[][] arrival = new int[rounds][n];
@@ -89,7 +98,7 @@ public final class Raptor {
         List<Journey> journeys = new ArrayList<>();
         int bestAtDestination = INF;
         // A walk-only trip when the start is close enough to the destination
-        for (int s : markedStops) {
+        for (int s : allowNoRide ? markedStops : List.<Integer>of()) {
             if (egressSecs[s] >= 0 && arrival[0][s] + egressSecs[s] < bestAtDestination) {
                 bestAtDestination = arrival[0][s] + egressSecs[s];
             }
@@ -184,6 +193,11 @@ public final class Raptor {
             // Did this round get us to the destination sooner?
             int bestStop = -1;
             for (int s : markedStops) {
+                // Finish only from a stop a vehicle dropped you at: a transfer walk followed by the final
+                // walk would add up to more walking than the limit allows
+                if (path.kind[k][s] != RIDE) {
+                    continue;
+                }
                 if (egressSecs[s] >= 0 && arrival[k][s] + egressSecs[s] < bestAtDestination) {
                     bestAtDestination = arrival[k][s] + egressSecs[s];
                     bestStop = s;

@@ -27,7 +27,7 @@ import org.springframework.test.context.ActiveProfiles;
 @SpringBootTest(properties = {
         "commuter.streets.enabled=true",
         "commuter.streets.osm-file=src/test/resources/osm/test-area.osm",
-        "commuter.streets.graph-dir=target/test-graph"})
+        "commuter.streets.graph-dir=target/test-graph-${random.uuid}"})
 @ActiveProfiles("test")
 @Import(TestcontainersConfiguration.class)
 class TripPlannerTest {
@@ -38,11 +38,17 @@ class TripPlannerTest {
     TripPlanner planner;
     @Autowired
     StreetRouter streets;
+    @Autowired
+    com.chicagoland.commuter.bike.BikeLaneService bikeLanes;
+    @Autowired
+    org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     static final Place BARTLETT = new Place("Bartlett", "Metra station", 41.9922222, -88.1838889, "metra:BARTLETT",
             Place.Kind.STATION);
     static final Place UIC = new Place("UIC-Halsted", "CTA 'L' station", 41.875474, -87.649707, "cta:40350",
             Place.Kind.STATION);
+    static final Place RIVER_NORTH = new Place("400 N Canal St, Chicago", "Address", 41.8890, -87.6400, null,
+            Place.Kind.ADDRESS);
     static final Place HOME = new Place("123 Main St, Elgin", "Address", 42.0370, -88.2810, null,
             Place.Kind.ADDRESS);
 
@@ -54,6 +60,42 @@ class TripPlannerTest {
         importer.importAll(List.of(feed("metra", "Metra"), feed("cta", "CTA")));
         planner.onSchedulesImported(new com.chicagoland.commuter.gtfs.SchedulesImportedEvent());
         streets.load();
+        jdbc.update("DELETE FROM dataset_refresh");
+        bikeLanes.refreshIfOld();
+    }
+
+    @Test
+    void bikeTheWholeWayShowsHowMuchIsOnBikeLanes() {
+        var plan = planner.plan(RIVER_NORTH, UIC, LocalDateTime.of(2026, 11, 17, 9, 0));
+
+        var bike = plan.options().stream().filter(o -> o.kind() == TripOption.Kind.BIKE).findFirst().orElseThrow();
+        var leg = (Journey.Bike) bike.journey().legs().getFirst();
+        assertThat(leg.meters()).isBetween(1_500.0, 4_000.0);
+        assertThat(leg.bikeLaneShare()).isBetween(0.05, 0.9);
+        assertThat(leg.protectedLaneShare()).isPositive();
+        assertThat(bike.notes()).anyMatch(n -> n.contains("6 bikes (2 electric) at Canal St & Kinzie St"));
+    }
+
+    @Test
+    void divvyToTheBlueLine() {
+        var plan = planner.plan(RIVER_NORTH, UIC, LocalDateTime.of(2026, 11, 17, 9, 0));
+
+        var option = plan.options().stream().filter(o -> o.kind() == TripOption.Kind.BIKE_AND_TRAIN)
+                .findFirst().orElseThrow();
+        assertThat(option.title()).isEqualTo("Divvy to Clinton (Forest Pk-bound)");
+        var legs = option.journey().legs();
+        assertThat(legs.get(0)).isInstanceOf(Journey.Walk.class);
+        var bike = (Journey.Bike) legs.get(1);
+        assertThat(bike.fromStop()).isEqualTo("Canal St & Kinzie St");
+        assertThat(bike.toStop()).isEqualTo("Clinton St & Van Buren St");
+        assertThat(bike.divvy()).contains("12 open docks");
+        assertThat(legs.get(2)).isInstanceOf(Journey.Walk.class);
+        var ride = (Journey.Ride) legs.get(3);
+        assertThat(ride.route().displayName()).isEqualTo("Blue Line");
+        assertThat(ride.start()).isEqualTo(9 * 3600 + 30 * 60);
+        // Times line up: each step starts when the previous one ends (plus unlocking and docking)
+        assertThat(legs.get(1).start()).isEqualTo(legs.get(0).end() + BikeOptions.UNLOCK_SECS);
+        assertThat(legs.get(2).start()).isEqualTo(legs.get(1).end() + BikeOptions.DOCK_SECS);
     }
 
     @Test

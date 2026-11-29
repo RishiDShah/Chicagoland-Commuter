@@ -5,3 +5,4 @@
 1281,1281,"Halsted & Polk","Halsted & Polk, Northbound, Northeast Corner",41.87196,-87.64693,0,,1
 1340,1340,"Halsted & Polk","Halsted & Polk, Southbound, Southwest Corner",41.87183,-87.64713,0,,1
 15993,15993,"Canal & Jackson, ""Union Station""","Canal & Jackson, Southbound",41.87814,-87.63954,0,,1
+30084,,"Clinton (Forest Pk-bound)",,41.875539,-87.640984,0,,1

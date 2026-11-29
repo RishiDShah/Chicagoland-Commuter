@@ -167,7 +167,7 @@ public class TripPlanner {
                     int stop = tt.stopIndex(e.getKey());
                     int driveSecs = e.getValue();
                     List<Journey> journeys = raptor.search(Map.of(stop, driveSecs + PARKING_SECS), c.departSecs(),
-                            c.egress());
+                            c.egress(), false);
                     if (journeys.isEmpty()) {
                         return;
                     }

@@ -45,7 +45,7 @@ class GtfsImporterTest {
 
     @Test
     void importsStopsWithFeedPrefixAndLocation() {
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM stop", Integer.class)).isEqualTo(9);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM stop", Integer.class)).isEqualTo(10);
         var bartlett = jdbc.queryForMap(
                 "SELECT name, ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lon FROM stop "
                         + "WHERE stop_id = 'metra:BARTLETT'");
@@ -82,7 +82,7 @@ class GtfsImporterTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM transfer", Integer.class)).isEqualTo(1);
         assertThat(refresh.status().feeds())
                 .extracting(GtfsRefreshService.FeedSummary::name, GtfsRefreshService.FeedSummary::stops)
-                .containsExactly(org.assertj.core.groups.Tuple.tuple("CTA", 6),
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("CTA", 7),
                         org.assertj.core.groups.Tuple.tuple("Metra", 3));
     }
 

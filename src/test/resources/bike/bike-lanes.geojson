@@ -1,0 +1,7 @@
+{"type":"FeatureCollection","features":[
+ {"type":"Feature","geometry":{"type":"MultiLineString","coordinates":[[[-87.6420,41.8770],[-87.6470,41.8755]]]},
+  "properties":{"displayrou":"Protected Bike Lane","street":"HARRISON"}},
+ {"type":"Feature","geometry":{"type":"MultiLineString","coordinates":[[[-87.6470,41.8755],[-87.6500,41.8745]]]},
+  "properties":{"displayrou":"Marked Shared Lane","street":"HARRISON"}},
+ {"type":"Feature","geometry":null,"properties":{"displayrou":"Bike Lane","street":"NOWHERE"}}
+]}
