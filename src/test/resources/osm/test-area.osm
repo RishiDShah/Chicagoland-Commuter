@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<osm version="0.6" generator="hand-written">
+  <!-- A tiny made-up street network for tests: Elgin-area home to Bartlett, an expressway downtown,
+       and a few blocks between Union Station and UIC with one bike path. -->
+  <!-- Suburbs -->
+  <node id="1" lat="42.0370" lon="-88.2810"/>   <!-- home, Elgin area -->
+  <node id="2" lat="42.0200" lon="-88.2400"/>
+  <node id="3" lat="42.0050" lon="-88.2100"/>
+  <node id="4" lat="41.9925" lon="-88.1840"/>   <!-- Bartlett station -->
+  <node id="5" lat="42.0580" lon="-88.3270"/>   <!-- Big Timber station -->
+  <!-- Expressway towards downtown -->
+  <node id="10" lat="41.9500" lon="-88.0000"/>
+  <node id="11" lat="41.9000" lon="-87.8000"/>
+  <node id="12" lat="41.8800" lon="-87.6600"/>
+  <!-- Downtown / UIC blocks -->
+  <node id="20" lat="41.8789" lon="-87.6392"/>  <!-- Union Station -->
+  <node id="21" lat="41.8770" lon="-87.6420"/>
+  <node id="22" lat="41.8755" lon="-87.6470"/>  <!-- Halsted & Harrison -->
+  <node id="23" lat="41.8720" lon="-87.6470"/>  <!-- Halsted & Polk -->
+  <node id="24" lat="41.8745" lon="-87.6500"/>  <!-- UIC -->
+  <node id="25" lat="41.8790" lon="-87.6470"/>
+
+  <way id="100"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/>
+    <tag k="highway" v="primary"/><tag k="name" v="Lake St"/></way>
+  <way id="101"><nd ref="1"/><nd ref="5"/>
+    <tag k="highway" v="secondary"/><tag k="name" v="Randall Rd"/></way>
+  <way id="102"><nd ref="4"/><nd ref="10"/><nd ref="11"/><nd ref="12"/>
+    <tag k="highway" v="motorway"/><tag k="name" v="Eisenhower Expy"/><tag k="oneway" v="no"/></way>
+  <way id="103"><nd ref="12"/><nd ref="25"/><nd ref="20"/>
+    <tag k="highway" v="primary"/><tag k="name" v="Jackson Blvd"/></way>
+  <way id="104"><nd ref="20"/><nd ref="21"/>
+    <tag k="highway" v="residential"/><tag k="name" v="Canal St"/></way>
+  <way id="105"><nd ref="21"/><nd ref="22"/>
+    <tag k="highway" v="cycleway"/><tag k="name" v="Harrison bike path"/></way>
+  <way id="106"><nd ref="25"/><nd ref="22"/><nd ref="23"/>
+    <tag k="highway" v="primary"/><tag k="name" v="Halsted St"/></way>
+  <way id="107"><nd ref="22"/><nd ref="24"/>
+    <tag k="highway" v="residential"/><tag k="name" v="Harrison St"/></way>
+  <way id="108"><nd ref="23"/><nd ref="24"/>
+    <tag k="highway" v="residential"/><tag k="name" v="Polk St"/></way>
+</osm>

@@ -72,6 +72,20 @@
             <version>1.14.1</version>
         </dependency>
 
+        <!-- Driving and bike routing on OpenStreetMap -->
+        <dependency>
+            <groupId>com.graphhopper</groupId>
+            <artifactId>graphhopper-core</artifactId>
+            <version>11.0</version>
+        </dependency>
+
+        <!-- Reads Metra's live delay feed (GTFS-realtime) -->
+        <dependency>
+            <groupId>org.mobilitydata</groupId>
+            <artifactId>gtfs-realtime-bindings</artifactId>
+            <version>0.2.0</version>
+        </dependency>
+
         <!-- Health endpoint for Docker and Jenkins -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -114,6 +128,10 @@
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+                <configuration>
+                    <!-- Building the street map the first time needs a few GB of memory -->
+                    <jvmArguments>-Xmx4g</jvmArguments>
+                </configuration>
             </plugin>
         </plugins>
     </build>

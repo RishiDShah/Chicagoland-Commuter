@@ -6,6 +6,8 @@ import com.chicagoland.commuter.TestcontainersConfiguration;
 import com.chicagoland.commuter.gtfs.GtfsDownloader;
 import com.chicagoland.commuter.gtfs.GtfsImporter;
 import com.chicagoland.commuter.gtfs.GtfsProperties;
+import com.chicagoland.commuter.places.Place;
+import com.chicagoland.commuter.streets.StreetRouter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
@@ -21,8 +23,11 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 
-/** The Elgin → UIC commute on the sample feeds: Metra to Union Station, then the 157 bus. */
-@SpringBootTest
+/** The Elgin → UIC commute on the sample feeds and the small test street map. */
+@SpringBootTest(properties = {
+        "commuter.streets.enabled=true",
+        "commuter.streets.osm-file=src/test/resources/osm/test-area.osm",
+        "commuter.streets.graph-dir=target/test-graph"})
 @ActiveProfiles("test")
 @Import(TestcontainersConfiguration.class)
 class TripPlannerTest {
@@ -31,6 +36,15 @@ class TripPlannerTest {
     GtfsImporter importer;
     @Autowired
     TripPlanner planner;
+    @Autowired
+    StreetRouter streets;
+
+    static final Place BARTLETT = new Place("Bartlett", "Metra station", 41.9922222, -88.1838889, "metra:BARTLETT",
+            Place.Kind.STATION);
+    static final Place UIC = new Place("UIC-Halsted", "CTA 'L' station", 41.875474, -87.649707, "cta:40350",
+            Place.Kind.STATION);
+    static final Place HOME = new Place("123 Main St, Elgin", "Address", 42.0370, -88.2810, null,
+            Place.Kind.ADDRESS);
 
     @TempDir
     Path tmp;
@@ -39,19 +53,23 @@ class TripPlannerTest {
     void importSampleFeeds() throws Exception {
         importer.importAll(List.of(feed("metra", "Metra"), feed("cta", "CTA")));
         planner.onSchedulesImported(new com.chicagoland.commuter.gtfs.SchedulesImportedEvent());
+        streets.load();
     }
 
     @Test
     void bartlettToUicOnAWeekday() {
         // Tuesday, November 17, 2026
-        var plan = planner.plan("metra:BARTLETT", "cta:40350", LocalDateTime.of(2026, 11, 17, 7, 0), 3);
+        var plan = planner.plan(BARTLETT, UIC, LocalDateTime.of(2026, 11, 17, 7, 0));
 
-        assertThat(plan.options()).hasSize(1);
-        Journey j = plan.options().getFirst();
+        var transit = plan.options().stream().filter(o -> o.kind() == TripOption.Kind.TRANSIT).toList();
+        assertThat(transit).hasSize(1);
+        Journey j = transit.getFirst().journey();
         assertThat(j.leaveAt()).isEqualTo(7 * 3600 + 28 * 60);
         List<String> summary = j.legs().stream().map(l -> switch (l) {
             case Journey.Ride r -> r.route().displayName() + ": " + r.fromStop() + " → " + r.toStop();
             case Journey.Walk w -> "Walk: " + w.fromStop() + " → " + w.toStop();
+            case Journey.Drive d -> "Drive: " + d.toStop();
+            case Journey.Bike b -> "Bike: " + b.toStop();
         }).toList();
         assertThat(summary).containsExactly(
                 "Metra MD-W: Bartlett → Chicago Union Station",
@@ -64,17 +82,51 @@ class TripPlannerTest {
 
     @Test
     void noTrainsOnThanksgiving() {
-        var plan = planner.plan("metra:BARTLETT", "cta:40350", LocalDateTime.of(2026, 11, 26, 7, 0), 3);
+        var plan = planner.plan(BARTLETT, UIC, LocalDateTime.of(2026, 11, 26, 7, 0));
 
-        assertThat(plan.options()).isEmpty();
-        assertThat(plan.message()).isNotBlank();
+        assertThat(plan.options()).noneMatch(o -> o.kind() == TripOption.Kind.TRANSIT);
     }
 
     @Test
     void tooLateForTheLastTrain() {
-        var plan = planner.plan("metra:BARTLETT", "cta:40350", LocalDateTime.of(2026, 11, 17, 7, 30), 3);
+        var plan = planner.plan(BARTLETT, UIC, LocalDateTime.of(2026, 11, 17, 7, 30));
 
-        assertThat(plan.options()).isEmpty();
+        assertThat(plan.options()).noneMatch(o -> o.kind() == TripOption.Kind.TRANSIT);
+    }
+
+    @Test
+    void parkAndRideFromAnAddressInElgin() {
+        var plan = planner.plan(HOME, UIC, LocalDateTime.of(2026, 11, 17, 6, 0));
+
+        var parkAndRide = plan.options().stream().filter(o -> o.kind() == TripOption.Kind.PARK_AND_RIDE).toList();
+        assertThat(parkAndRide).isNotEmpty();
+        Journey j = parkAndRide.getFirst().journey();
+        assertThat(j.legs().get(0)).isInstanceOf(Journey.Drive.class);
+        assertThat(((Journey.Walk) j.legs().get(1)).fromStop()).isEqualTo("Parking");
+        assertThat(j.legs()).anyMatch(l -> l instanceof Journey.Ride r && r.route().displayName().equals("Metra MD-W"));
+        assertThat(j.legs()).anyMatch(l -> l instanceof Journey.Ride r && r.route().displayName().equals("Bus 157"));
+        // Leave home just in time: drive, park, then the train
+        Journey.Drive drive = (Journey.Drive) j.legs().get(0);
+        Journey.Ride train = (Journey.Ride) j.legs().get(2);
+        assertThat(drive.start() + (drive.end() - drive.start()) + TripPlanner.PARKING_SECS).isEqualTo(train.start());
+    }
+
+    @Test
+    void comparesWithDrivingTheWholeWayIncludingCityTraffic() {
+        var plan = planner.plan(HOME, UIC, LocalDateTime.of(2026, 11, 17, 6, 0));
+
+        var drive = plan.options().stream().filter(o -> o.kind() == TripOption.Kind.DRIVE).findFirst().orElseThrow();
+        assertThat(drive.notes()).contains("Includes typical city traffic for this time");
+        assertThat(plan.options().getLast().kind()).isEqualTo(TripOption.Kind.DRIVE);
+        var leg = (Journey.Drive) drive.journey().legs().getFirst();
+        assertThat(leg.meters()).isGreaterThan(40_000);
+    }
+
+    @Test
+    void noTransitOptionsFromAnAddressFarFromAnyStop() {
+        var plan = planner.plan(HOME, UIC, LocalDateTime.of(2026, 11, 17, 6, 0));
+
+        assertThat(plan.options()).noneMatch(o -> o.kind() == TripOption.Kind.TRANSIT);
     }
 
     private GtfsImporter.FeedFile feed(String id, String name) throws Exception {

@@ -8,7 +8,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class StopSearchService {
 
-    public record StopSuggestion(String stopId, String name, String feedId, int locationType) {
+    public record StopSuggestion(String stopId, String name, String feedId, int locationType, double lat, double lon) {
 
         /** e.g. "Bartlett · Metra station" or "UIC-Halsted · CTA 'L' station". */
         public String label() {
@@ -42,8 +42,9 @@ public class StopSearchService {
         }
         String q = text.trim().toLowerCase();
         return jdbc.query("""
-                SELECT stop_id, name, feed_id, location_type FROM (
-                    SELECT DISTINCT ON (feed_id, lower(name)) stop_id, name, feed_id, location_type
+                SELECT stop_id, name, feed_id, location_type, lat, lon FROM (
+                    SELECT DISTINCT ON (feed_id, lower(name)) stop_id, name, feed_id, location_type,
+                           ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lon
                     FROM stop
                     WHERE parent_station IS NULL AND lower(name) LIKE '%' || ? || '%'
                     ORDER BY feed_id, lower(name), stop_id
@@ -53,7 +54,8 @@ public class StopSearchService {
                          length(name), name
                 OFFSET ? LIMIT ?
                 """,
-                (rs, i) -> new StopSuggestion(rs.getString(1), rs.getString(2), rs.getString(3), rs.getInt(4)),
+                (rs, i) -> new StopSuggestion(rs.getString(1), rs.getString(2), rs.getString(3), rs.getInt(4),
+                        rs.getDouble(5), rs.getDouble(6)),
                 escapeLike(q), escapeLike(q), offset, limit);
     }
 

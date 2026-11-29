@@ -127,3 +127,24 @@ vaadin-date-time-picker.field::part(label) {
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* ---------- trip kinds, chips, notes ---------- */
+.journey-head-stack { display: flex; flex-direction: column; gap: 4px; }
+.journey-kind { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.tag-kind { border: 1.5px solid var(--ink); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips:empty, .notices:empty { display: none; }
+.chip-btn {
+  min-height: 36px; margin: 0; padding: 0 14px;
+  background: var(--bg); color: var(--ink);
+  border: 1.5px solid var(--ink); border-radius: 18px;
+  font-size: 14px; font-weight: 500; cursor: pointer;
+}
+.chip-btn.on { background: var(--accent); border-color: var(--accent); font-weight: 700; }
+.notices { display: flex; flex-direction: column; gap: 6px; }
+.step { font-size: 15px; line-height: 1.4; padding: 2px 0 2px 14px; margin-left: 6px; border-left: 3px solid var(--ink); }
+.step-drive { border-left-color: var(--faint); }
+.step-bike { border-left-color: #2E8B57; }
+.step-detail { color: var(--muted); font-size: 13px; }
+.notes { display: flex; flex-direction: column; gap: 2px; color: var(--muted); font-size: 13px;
+  border-top: 1px solid var(--line); padding-top: 10px; }

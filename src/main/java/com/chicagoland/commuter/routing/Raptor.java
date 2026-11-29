@@ -263,7 +263,7 @@ public final class Raptor {
         if (egressSecs > 0) {
             legs.add(new Journey.Walk(tt.stopNames[stop], "Destination", lastEnd, arriveAt));
         }
-        return new Journey(leaveAt, arriveAt, List.copyOf(legs));
+        return new Journey(leaveAt, arriveAt, List.copyOf(legs), tt.stopIds[s], tt.stopIds[stop]);
     }
 
     private static Journey walkOnly(int depart, int arriveAt) {
