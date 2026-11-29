@@ -28,9 +28,24 @@ public record Journey(int leaveAt, int arriveAt, List<Leg> legs, String accessSt
         int end();
     }
 
-    /** Riding one vehicle from where you board to where you get off. */
+    /**
+     * Riding one vehicle from where you board to where you get off.
+     *
+     * @param liveNote live status shown under the ride, e.g. "Live: 8:23 · 2 min late", or null
+     */
     public record Ride(RouteInfo route, String toward, String fromStop, String toStop, int start, int end,
-                       int stopsTraveled, String tripId) implements Leg {
+                       int stopsTraveled, String tripId, String fromStopId, String toStopId, String liveNote)
+            implements Leg {
+
+        public Ride(RouteInfo route, String toward, String fromStop, String toStop, int start, int end,
+                    int stopsTraveled, String tripId) {
+            this(route, toward, fromStop, toStop, start, end, stopsTraveled, tripId, null, null, null);
+        }
+
+        public Ride withLive(int newEnd, String note) {
+            return new Ride(route, toward, fromStop, toStop, start, newEnd, stopsTraveled, tripId, fromStopId,
+                    toStopId, note);
+        }
     }
 
     /**

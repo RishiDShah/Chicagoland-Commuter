@@ -255,7 +255,8 @@ public final class Raptor {
                 int from = pattern.stops[boardPos];
                 legs.add(new Journey.Ride(pattern.route, tt.stopNames[pattern.stops[pattern.stops.length - 1]],
                         tt.stopNames[from], tt.stopNames[s], pattern.departure(trip, boardPos),
-                        pattern.arrival(trip, alightPos), alightPos - boardPos, pattern.tripIds[trip]));
+                        pattern.arrival(trip, alightPos), alightPos - boardPos, pattern.tripIds[trip],
+                        tt.stopIds[from], tt.stopIds[s], null));
                 s = from;
                 k--;
             } else if (how == ACCESS) {

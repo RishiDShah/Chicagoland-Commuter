@@ -46,6 +46,10 @@ class JourneyCard extends Div {
         }
         add(head, legs);
 
+        if (option.busChoice() != null) {
+            add(busChoice(option.busChoice()));
+        }
+
         if (!option.notes().isEmpty()) {
             var notes = new Div();
             notes.addClassName("notes");
@@ -86,7 +90,32 @@ class JourneyCard extends Div {
 
         var row = new Div(head, body);
         row.addClassName("ride");
+        if (ride.liveNote() != null) {
+            var live = new Div(ride.liveNote());
+            live.addClassName("live-note");
+            row.add(live);
+        }
         return row;
+    }
+
+    /** "Bus choice at Clinton & Jackson (live)": each route with when it leaves and arrives. */
+    private static Div busChoice(TripOption.BusChoice choice) {
+        var box = new Div();
+        box.addClassName("bus-choice");
+        var title = new Div("Bus choice at " + choice.atStop() + (choice.live() ? " · live" : " · scheduled"));
+        title.addClassName("bus-choice-title");
+        box.add(title);
+        for (TripOption.Bus bus : choice.buses()) {
+            String color = bus.route().color() == null || bus.route().color().isBlank() ? "565A5C" : bus.route().color();
+            var tag = new Span(bus.route().displayName());
+            tag.addClassName("line-tag");
+            tag.getStyle().set("background", "#" + color).set("color", textColorFor(color));
+            var times = new Span(clock(bus.departs()) + " → arrive " + clock(bus.arrives()));
+            var row = new Div(tag, times);
+            row.addClassName("bus-choice-row");
+            box.add(row);
+        }
+        return box;
     }
 
     private static Div stopRow(int time, Span stop) {

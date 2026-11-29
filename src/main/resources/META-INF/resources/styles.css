@@ -148,3 +148,9 @@ vaadin-date-time-picker.field::part(label) {
 .step-detail { color: var(--muted); font-size: 13px; }
 .notes { display: flex; flex-direction: column; gap: 2px; color: var(--muted); font-size: 13px;
   border-top: 1px solid var(--line); padding-top: 10px; }
+
+/* ---------- live data ---------- */
+.live-note { margin-left: 23px; color: var(--accent); font-size: 13px; font-weight: 700; }
+.bus-choice { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; background: var(--soft); border-radius: 12px; }
+.bus-choice-title { font-size: 13px; font-weight: 700; color: var(--muted); }
+.bus-choice-row { display: flex; align-items: center; gap: 10px; font-size: 14px; font-variant-numeric: tabular-nums; }
