@@ -1,5 +1,9 @@
 package com.chicagoland.commuter.ui;
 
+import com.chicagoland.commuter.commutes.DeviceIdentity;
+import com.chicagoland.commuter.commutes.PushService;
+import com.chicagoland.commuter.commutes.SavedCommute;
+import com.chicagoland.commuter.commutes.SavedCommuteRepository;
 import com.chicagoland.commuter.places.Place;
 import com.chicagoland.commuter.places.PlaceSearchService;
 import com.chicagoland.commuter.routing.TripOption;
@@ -16,25 +20,34 @@ import com.vaadin.flow.component.html.Paragraph;
 import com.vaadin.flow.component.orderedlayout.FlexComponent;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import com.vaadin.flow.data.provider.CallbackDataProvider;
+import com.vaadin.flow.router.BeforeEnterEvent;
+import com.vaadin.flow.router.BeforeEnterObserver;
 import com.vaadin.flow.router.PageTitle;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.shared.Registration;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 /** Home screen: pick a start, a destination and a time, and compare the ways to get there. */
 @Route("")
 @PageTitle("Chicagoland Commuter")
-public class PlanTripView extends VerticalLayout {
+public class PlanTripView extends VerticalLayout implements BeforeEnterObserver {
 
     private static final ZoneId CHICAGO = ZoneId.of("America/Chicago");
 
     private final TripPlanner planner;
+    private final SavedCommuteRepository savedCommutes;
+    private final PushService push;
+    private final UUID deviceId = DeviceIdentity.current();
+    private final Div saved = new Div();
+    private final Button saveTrip = new Button("Save this trip");
     private final ComboBox<Place> from;
     private final ComboBox<Place> to;
     private final DateTimePicker leaveAt = new DateTimePicker("Leave at");
@@ -49,8 +62,11 @@ public class PlanTripView extends VerticalLayout {
     private List<TripOption> lastOptions = List.of();
     private TripOption.Kind filter;
 
-    public PlanTripView(PlaceSearchService places, TripPlanner planner) {
+    public PlanTripView(PlaceSearchService places, TripPlanner planner, SavedCommuteRepository savedCommutes,
+                        PushService push) {
         this.planner = planner;
+        this.savedCommutes = savedCommutes;
+        this.push = push;
         addClassName("screen");
         setPadding(false);
         setSpacing(false);
@@ -96,10 +112,69 @@ public class PlanTripView extends VerticalLayout {
         plan.setDisableOnClick(true);
         plan.addClickListener(e -> plan.setEnabled(true));
 
-        add(header, from, useLocation, to, leaveAt, useNow, plan, notices, chips, results);
+        saved.addClassName("saved");
+        showSaved();
+
+        saveTrip.addClassName("btn-secondary");
+        saveTrip.setVisible(false);
+        saveTrip.addClickListener(e -> openSaveDialog());
+
+        add(header, saved, from, useLocation, to, leaveAt, useNow, plan, notices, chips, results, saveTrip);
+    }
+
+    /** Opening "/?commute=12" (e.g. from a notification) fills in that saved trip and plans it. */
+    @Override
+    public void beforeEnter(BeforeEnterEvent event) {
+        var ids = event.getLocation().getQueryParameters().getParameters().get("commute");
+        if (ids == null || ids.isEmpty()) {
+            return;
+        }
+        try {
+            savedCommutes.find(Long.parseLong(ids.getFirst()), deviceId).ifPresent(this::open);
+        } catch (NumberFormatException ignored) {
+            // not a saved trip id; just show the empty screen
+        }
+    }
+
+    /** Saved trips as chips at the top: tap to plan, × to delete. */
+    private void showSaved() {
+        saved.removeAll();
+        for (SavedCommute c : savedCommutes.forDevice(deviceId)) {
+            var open = new Button(c.name() + (c.alertEnabled() ? " · reminder on" : ""), e -> open(c));
+            open.addClassName("chip-btn");
+            var remove = new Button("×", e -> {
+                savedCommutes.delete(c.id(), deviceId);
+                showSaved();
+            });
+            remove.addClassName("chip-remove");
+            remove.getElement().setAttribute("aria-label", "Delete " + c.name());
+            var chip = new Div(open, remove);
+            chip.addClassName("saved-chip");
+            saved.add(chip);
+        }
+    }
+
+    private void open(SavedCommute c) {
+        from.setValue(c.from());
+        to.setValue(c.to());
+        followNow = true;
+        useNow.setVisible(false);
+        plan();
+    }
+
+    private void openSaveDialog() {
+        if (from.isEmpty() || to.isEmpty()) {
+            return;
+        }
+        LocalTime usual = leaveAt.isEmpty() ? LocalTime.of(7, 0) : leaveAt.getValue().toLocalTime();
+        new SaveCommuteDialog(from.getValue(), to.getValue(), usual, push, deviceId, commute -> {
+            savedCommutes.save(commute);
+            showSaved();
+        }).open();
     }
 
     private void plan() {
+        saveTrip.setVisible(false);
         results.removeAll();
         notices.removeAll();
         chips.removeAll();
@@ -120,6 +195,7 @@ public class PlanTripView extends VerticalLayout {
             results.add(message(plan.message()));
         }
         lastOptions = plan.options();
+        saveTrip.setVisible(!lastOptions.isEmpty());
         filter = null;
         showChips();
         showResults();

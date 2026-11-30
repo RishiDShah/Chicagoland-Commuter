@@ -121,4 +121,13 @@ class RaptorTest {
 
         assertThat(search(a, t(6, 0), x)).isEmpty();
     }
+
+    @Test
+    void dropsDeparturesThatOnlyMeanWaitingLonger() {
+        var early = new Journey(t(7, 0), t(8, 0), List.of());
+        var later = new Journey(t(7, 10), t(8, 0), List.of());
+        var other = new Journey(t(7, 20), t(8, 30), List.of());
+
+        assertThat(TripPlanner.withoutDominated(List.of(early, later, other))).containsExactly(later, other);
+    }
 }

@@ -118,27 +118,49 @@ public class TripPlanner {
         return new Plan(List.copyOf(sorted), message, List.copyOf(notices));
     }
 
-    /** Up to 3 departures, walking to nearby stops. */
+    /**
+     * Up to 3 departures, walking to nearby stops. A departure that only means waiting longer for the same
+     * connection (a later one arrives just as soon) is left out.
+     */
     private void transitOptions(PlanContext c) {
         if (c.walkAccess().isEmpty()) {
             return;
         }
         var raptor = new Raptor(c.timetable());
         int depart = c.departSecs();
-        for (int i = 0; i < 3; i++) {
-            List<Journey> found = raptor.search(c.walkAccess(), depart, c.egress());
-            if (found.isEmpty()) {
+        List<Journey> found = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            List<Journey> journeys = raptor.search(c.walkAccess(), depart, c.egress());
+            if (journeys.isEmpty()) {
                 break;
             }
-            Journey best = pickBest(found);
-            boolean walkOnly = best.legs().stream().noneMatch(l -> l instanceof Journey.Ride);
-            c.options().add(new TripOption(TripOption.Kind.TRANSIT,
-                    walkOnly ? "Walk" : titleFor(best), best, List.of()));
-            if (walkOnly) {
+            Journey best = pickBest(journeys);
+            found.add(best);
+            if (best.legs().stream().noneMatch(l -> l instanceof Journey.Ride)) {
+                break; // walking is the answer; no point searching later departures
+            }
+            if (withoutDominated(found).size() >= 3 && found.size() >= 3) {
                 break;
             }
             depart = best.leaveAt() + 60;
         }
+        for (Journey j : withoutDominated(found).stream().limit(3).toList()) {
+            boolean walkOnly = j.legs().stream().noneMatch(l -> l instanceof Journey.Ride);
+            c.options().add(new TripOption(TripOption.Kind.TRANSIT, walkOnly ? "Walk" : titleFor(j), j, List.of()));
+        }
+    }
+
+    /** Drops journeys where a later one (leaving later) arrives at the same time or sooner. */
+    static List<Journey> withoutDominated(List<Journey> journeys) {
+        List<Journey> kept = new ArrayList<>();
+        for (Journey j : journeys) {
+            boolean dominated = journeys.stream().anyMatch(o -> o != j && o.leaveAt() > j.leaveAt()
+                    && o.arriveAt() <= j.arriveAt());
+            if (!dominated) {
+                kept.add(j);
+            }
+        }
+        return kept;
     }
 
     /** Drives to each of the nearest Metra stations with parking and rides from there; keeps the 3 best. */

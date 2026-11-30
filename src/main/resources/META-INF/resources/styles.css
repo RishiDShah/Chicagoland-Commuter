@@ -154,3 +154,15 @@ vaadin-date-time-picker.field::part(label) {
 .bus-choice { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; background: var(--soft); border-radius: 12px; }
 .bus-choice-title { font-size: 13px; font-weight: 700; color: var(--muted); }
 .bus-choice-row { display: flex; align-items: center; gap: 10px; font-size: 14px; font-variant-numeric: tabular-nums; }
+
+/* ---------- saved trips ---------- */
+.saved { display: flex; flex-wrap: wrap; gap: 8px; }
+.saved:empty { display: none; }
+.saved-chip { display: inline-flex; align-items: center; border: 1.5px solid var(--ink); border-radius: 18px; overflow: hidden; }
+.saved-chip .chip-btn { border: none; border-radius: 0; }
+.chip-remove { min-width: 36px; min-height: 36px; margin: 0; padding: 0; background: var(--bg); color: var(--muted);
+  border: none; border-left: 1px solid var(--line); font-size: 18px; cursor: pointer; }
+.btn-secondary { width: 100%; min-height: 48px; margin: 0; border-radius: 24px; background: var(--bg); color: var(--ink);
+  border: 1.5px solid var(--ink); font-size: 16px; font-weight: 500; cursor: pointer; }
+.reminder { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
+.save-dialog vaadin-text-field, .save-dialog vaadin-time-picker, .save-dialog vaadin-select { width: 100%; }
