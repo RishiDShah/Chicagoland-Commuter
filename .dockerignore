@@ -1,0 +1,6 @@
+target/
+.git/
+.idea/
+.run/
+node_modules/
+deploy/.env

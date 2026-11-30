@@ -1,0 +1,85 @@
+# Everything on one server (e.g. an Oracle Cloud Always Free VM):
+#   postgres  database with PostGIS
+#   app       the Chicagoland Commuter app
+#   caddy     HTTPS in front of the app (certificates from Let's Encrypt, renewed automatically)
+#   jenkins   builds, tests and redeploys the app when the GitHub repo changes
+#
+# Start or update with:  docker compose -p commuter -f deploy/compose.yaml --env-file deploy/.env up -d --build
+name: commuter
+
+services:
+  postgres:
+    image: postgis/postgis:17-3.5
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: commuter
+      POSTGRES_USER: commuter
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U commuter -d commuter"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: commuter-app:latest
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/commuter
+      SPRING_DATASOURCE_USERNAME: commuter
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      CTA_BUS_TRACKER_KEY: ${CTA_BUS_TRACKER_KEY:-}
+      CTA_TRAIN_TRACKER_KEY: ${CTA_TRAIN_TRACKER_KEY:-}
+      METRA_API_KEY: ${METRA_API_KEY:-}
+      PUSH_CONTACT: ${PUSH_CONTACT:-mailto:alerts@example.com}
+      JAVA_OPTS: ${JAVA_OPTS:--Xmx6g -XX:+UseG1GC}
+      TZ: America/Chicago
+    volumes:
+      - appdata:/data
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+    command: caddy reverse-proxy --from ${DOMAIN:?set DOMAIN in deploy/.env} --to app:8080
+    volumes:
+      - caddydata:/data
+      - caddyconfig:/config
+
+  jenkins:
+    build: jenkins
+    image: commuter-jenkins:latest
+    restart: unless-stopped
+    # Runs as root so it can use the host's Docker to run tests and redeploy (single-purpose server)
+    user: root
+    ports:
+      - "127.0.0.1:8081:8080"
+    environment:
+      JAVA_OPTS: -Djenkins.install.runSetupWizard=true
+      # Tests start a throwaway database through the host's Docker; this is how Jenkins reaches it
+      TESTCONTAINERS_HOST_OVERRIDE: host.docker.internal
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - jenkinsdata:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./.env:/var/jenkins_home/commuter.env:ro
+
+volumes:
+  pgdata:
+  appdata:
+  caddydata:
+  caddyconfig:
+  jenkinsdata:
