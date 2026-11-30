@@ -13,3 +13,7 @@ package-lock.json
 tsconfig.json
 types.d.ts
 deploy/.env
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/

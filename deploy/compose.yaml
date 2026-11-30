@@ -40,6 +40,7 @@ services:
       CTA_TRAIN_TRACKER_KEY: ${CTA_TRAIN_TRACKER_KEY:-}
       METRA_API_KEY: ${METRA_API_KEY:-}
       PUSH_CONTACT: ${PUSH_CONTACT:-mailto:alerts@example.com}
+      COLLECT_TRAIN_DATA: ${COLLECT_TRAIN_DATA:-false}
       JAVA_OPTS: ${JAVA_OPTS:--Xmx6g -XX:+UseG1GC}
       TZ: America/Chicago
     volumes:
@@ -76,6 +77,17 @@ services:
       - jenkinsdata:/var/jenkins_home
       - /var/run/docker.sock:/var/run/docker.sock
       - ./.env:/var/jenkins_home/commuter.env:ro
+
+  # Optional: trains the delay model on collected train data. Run weekly, e.g. from cron:
+  #   docker compose -p commuter -f deploy/compose.yaml --env-file deploy/.env --profile predictor run --rm predictor
+  predictor:
+    build: ../predictor
+    image: commuter-predictor:latest
+    profiles: ["predictor"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["--db", "postgresql://commuter:${POSTGRES_PASSWORD}@postgres:5432/commuter"]
 
 volumes:
   pgdata:
