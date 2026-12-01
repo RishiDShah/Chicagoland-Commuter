@@ -28,6 +28,9 @@ public class GeocodingService {
     private static final Logger log = LoggerFactory.getLogger(GeocodingService.class);
     private static final JsonMapper JSON = JsonMapper.builder().build();
     /** Looks like an address when it has a house number followed by a street name. */
+    /** Text that ends with a street type ("... St", "... Ave") has no town after it. */
+    private static final Pattern STREET_ENDING = Pattern.compile(
+            "\\b(st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|ct|court|pl|place|pkwy|parkway|hwy|highway|way|ter|terrace)\\.?$");
     private static final Pattern ADDRESS_LIKE = Pattern.compile("^\\s*\\d+[a-zA-Z]?\\s+[A-Za-z].{2,}");
 
     /** Roughly the six-county Chicago area plus a margin. */
@@ -51,11 +54,24 @@ public class GeocodingService {
         if (!looksLikeAddress(text)) {
             return List.of();
         }
-        String query = text.trim();
-        // Assume Illinois if no city or state was typed, so "1200 W Harrison St" still works
-        if (!query.toLowerCase(Locale.ROOT).matches(".*\\b(il|illinois|chicago)\\b.*") && !query.contains(",")) {
-            query = query + ", Chicago, IL";
+        return lookup(censusQuery(text));
+    }
+
+    /**
+     * What to send the Census geocoder. "123 Main St Elgin" names a town, so only the state is added;
+     * "1200 W Harrison St" ends at the street, so Chicago is assumed.
+     */
+    static String censusQuery(String text) {
+        String typed = text.trim();
+        String lower = typed.toLowerCase(Locale.ROOT);
+        if (lower.matches(".*\\b(il|illinois)\\b.*")) {
+            return typed;
         }
+        boolean townTyped = typed.contains(",") || !STREET_ENDING.matcher(lower).find();
+        return townTyped ? typed + ", IL" : typed + ", Chicago, IL";
+    }
+
+    private List<Place> lookup(String query) {
         String key = query.toLowerCase(Locale.ROOT);
         List<Place> cached = cache.get(key);
         if (cached != null) {
@@ -68,7 +84,7 @@ public class GeocodingService {
             cache.put(key, places);
             return places;
         } catch (IOException | RuntimeException e) {
-            log.warn("Address lookup failed for '{}': {}", text, e.getMessage());
+            log.warn("Address lookup failed for '{}': {}", query, e.getMessage());
             return List.of();
         }
     }
@@ -82,7 +98,11 @@ public class GeocodingService {
             if (lat < MIN_LAT || lat > MAX_LAT || lon < MIN_LON || lon > MAX_LON) {
                 continue;
             }
-            places.add(new Place(prettyAddress(match.path("matchedAddress").asString()), "Address", lat, lon, null,
+            String pretty = prettyAddress(match.path("matchedAddress").asString());
+            int comma = pretty.indexOf(',');
+            String street = comma > 0 ? pretty.substring(0, comma) : pretty;
+            String rest = comma > 0 ? pretty.substring(comma + 2) : null;
+            places.add(new Place(street, rest == null ? "Address" : "Address · " + rest, lat, lon, null,
                     Place.Kind.ADDRESS));
         }
         return places;

@@ -13,7 +13,9 @@ import com.vaadin.flow.component.ClientCallable;
 import com.vaadin.flow.component.DetachEvent;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.combobox.ComboBox;
-import com.vaadin.flow.component.datetimepicker.DateTimePicker;
+import com.vaadin.flow.component.datepicker.DatePicker;
+import com.vaadin.flow.component.html.Span;
+import com.vaadin.flow.data.renderer.LitRenderer;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.H1;
 import com.vaadin.flow.component.html.Paragraph;
@@ -25,7 +27,6 @@ import com.vaadin.flow.router.BeforeEnterObserver;
 import com.vaadin.flow.router.PageTitle;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.shared.Registration;
-import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
@@ -50,7 +51,8 @@ public class PlanTripView extends VerticalLayout implements BeforeEnterObserver 
     private final Button saveTrip = new Button("Save this trip");
     private final ComboBox<Place> from;
     private final ComboBox<Place> to;
-    private final DateTimePicker leaveAt = new DateTimePicker("Leave at");
+    private final DatePicker leaveDate = new DatePicker();
+    private final TimeField leaveTime = new TimeField();
     private final Button useNow = new Button("Use current time");
     private final Button useLocation = new Button("Use my location");
     private final Div chips = new Div();
@@ -80,21 +82,24 @@ public class PlanTripView extends VerticalLayout implements BeforeEnterObserver 
         var header = new Div(title, subtitle);
         header.addClassName("header");
 
-        from = placePicker("From", "Address or station, e.g. Bartlett", places);
-        to = placePicker("To", "Address or station, e.g. UIC-Halsted", places);
+        from = placePicker("From", "Search a place or address", places);
+        to = placePicker("To", "Search a place or address, e.g. UIC", places);
 
         useLocation.addClassName("link-btn");
         useLocation.addClickListener(e -> requestLocation());
 
-        leaveAt.addClassName("field");
-        leaveAt.setStep(Duration.ofMinutes(1));
+        leaveDate.addClassName("field");
+        leaveDate.getElement().setAttribute("aria-label", "Date");
+        leaveTime.addClassName("time-field");
         setLeaveAtToNow();
-        leaveAt.addValueChangeListener(e -> {
-            if (e.isFromClient()) {
-                followNow = false;   // planning ahead: stop following the clock
-                useNow.setVisible(true);
-            }
-        });
+        leaveDate.addValueChangeListener(e -> pickedByHand(e.isFromClient()));
+        leaveTime.addValueChangeListener(e -> pickedByHand(e.isFromClient()));
+        var leaveLabel = new Span("Leave at");
+        leaveLabel.addClassName("field-label");
+        var leaveRow = new Div(leaveDate, leaveTime);
+        leaveRow.addClassName("leave-row");
+        var leaveAt = new Div(leaveLabel, leaveRow);
+        leaveAt.addClassName("leave-at");
         useNow.addClassName("link-btn");
         useNow.setVisible(false);
         useNow.addClickListener(e -> {
@@ -166,7 +171,7 @@ public class PlanTripView extends VerticalLayout implements BeforeEnterObserver 
         if (from.isEmpty() || to.isEmpty()) {
             return;
         }
-        LocalTime usual = leaveAt.isEmpty() ? LocalTime.of(7, 0) : leaveAt.getValue().toLocalTime();
+        LocalTime usual = leaveTime.isEmpty() ? LocalTime.of(7, 0) : leaveTime.getValue();
         new SaveCommuteDialog(from.getValue(), to.getValue(), usual, push, deviceId, commute -> {
             savedCommutes.save(commute);
             showSaved();
@@ -185,11 +190,12 @@ public class PlanTripView extends VerticalLayout implements BeforeEnterObserver 
             results.add(message("Choose a start and a destination."));
             return;
         }
-        if (leaveAt.isEmpty()) {
+        if (leaveDate.isEmpty() || leaveTime.isEmpty()) {
             results.add(message("Choose a date and time to leave."));
             return;
         }
-        var plan = planner.plan(from.getValue(), to.getValue(), leaveAt.getValue());
+        var plan = planner.plan(from.getValue(), to.getValue(),
+                LocalDateTime.of(leaveDate.getValue(), leaveTime.getValue()));
         plan.notices().forEach(n -> notices.add(message(n)));
         if (plan.options().isEmpty()) {
             results.add(message(plan.message()));
@@ -294,8 +300,19 @@ public class PlanTripView extends VerticalLayout implements BeforeEnterObserver 
 
     private void setLeaveAtToNow() {
         var now = LocalDateTime.now(CHICAGO).withSecond(0).withNano(0);
-        if (!now.equals(leaveAt.getValue())) {
-            leaveAt.setValue(now);
+        if (!now.toLocalDate().equals(leaveDate.getValue())) {
+            leaveDate.setValue(now.toLocalDate());
+        }
+        if (!now.toLocalTime().equals(leaveTime.getValue())) {
+            leaveTime.setValue(now.toLocalTime());
+        }
+    }
+
+    /** Picking a date or time yourself means planning ahead, so stop following the clock. */
+    private void pickedByHand(boolean fromClient) {
+        if (fromClient) {
+            followNow = false;
+            useNow.setVisible(true);
         }
     }
 
@@ -303,7 +320,16 @@ public class PlanTripView extends VerticalLayout implements BeforeEnterObserver 
         var box = new ComboBox<Place>(label);
         box.addClassName("field");
         box.setPlaceholder(placeholder);
-        box.setItemLabelGenerator(Place::display);
+        // The chosen place shows by name; the list shows the name with what and where it is underneath
+        box.setItemLabelGenerator(Place::label);
+        // Styles are inline because the list is drawn where the page stylesheet doesn't reach
+        box.setRenderer(LitRenderer.<Place>of("""
+                <div style="display:flex;flex-direction:column;gap:2px;padding:4px 0;line-height:1.3">
+                  <div style="font-size:15px;font-weight:700;color:#111111">${item.name}</div>
+                  <div style="font-size:13px;color:#555555" ?hidden=${!item.detail}>${item.detail}</div>
+                </div>""")
+                .withProperty("name", Place::label)
+                .withProperty("detail", p -> p.detail() == null ? "" : p.detail()));
         // Loads matches as you type, a page at a time
         box.setItems((CallbackDataProvider.FetchCallback<Place, String>) query ->
                 places.search(query.getFilter().orElse(""), query.getOffset(), query.getLimit()).stream());

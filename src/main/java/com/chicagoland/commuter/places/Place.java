@@ -1,13 +1,14 @@
 package com.chicagoland.commuter.places;
 
 /**
- * A start or destination: a station, a street address, or the phone's current location.
+ * A start or destination: a place (building, business, landmark), a street address, a station,
+ * or the phone's current location.
  *
  * @param stopId the GTFS stop for a station, otherwise null
  */
 public record Place(String label, String detail, double lat, double lon, String stopId, Kind kind) {
 
-    public enum Kind { STATION, ADDRESS, CURRENT_LOCATION }
+    public enum Kind { PLACE, STATION, ADDRESS, CURRENT_LOCATION }
 
     public static Place currentLocation(double lat, double lon) {
         return new Place("Current location", null, lat, lon, null, Kind.CURRENT_LOCATION);

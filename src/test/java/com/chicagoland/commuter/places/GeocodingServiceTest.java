@@ -26,7 +26,8 @@ class GeocodingServiceTest {
         var places = GeocodingService.parse(json);
 
         assertThat(places).hasSize(1);   // Los Angeles is outside the Chicago area
-        assertThat(places.getFirst().label()).isEqualTo("1200 W Harrison St, Chicago, IL 60607");
+        assertThat(places.getFirst().label()).isEqualTo("1200 W Harrison St");
+        assertThat(places.getFirst().detail()).isEqualTo("Address · Chicago, IL 60607");
         assertThat(places.getFirst().lat()).isEqualTo(41.874279023187);
         assertThat(places.getFirst().kind()).isEqualTo(Place.Kind.ADDRESS);
     }
@@ -34,5 +35,14 @@ class GeocodingServiceTest {
     @Test
     void noMatchesGivesAnEmptyList() {
         assertThat(GeocodingService.parse("{\"result\":{\"addressMatches\":[]}}")).isEmpty();
+    }
+
+    @Test
+    void assumesChicagoOnlyWhenNoTownIsTyped() {
+        assertThat(GeocodingService.censusQuery("123 Main St Elgin")).isEqualTo("123 Main St Elgin, IL");
+        assertThat(GeocodingService.censusQuery("123 Main St, Elgin")).isEqualTo("123 Main St, Elgin, IL");
+        assertThat(GeocodingService.censusQuery("1200 W Harrison St")).isEqualTo("1200 W Harrison St, Chicago, IL");
+        assertThat(GeocodingService.censusQuery("1200 W Harrison Street")).isEqualTo("1200 W Harrison Street, Chicago, IL");
+        assertThat(GeocodingService.censusQuery("1200 W Harrison St Chicago IL")).isEqualTo("1200 W Harrison St Chicago IL");
     }
 }
