@@ -158,10 +158,20 @@ vaadin-date-time-picker.field::part(label) {
 /* ---------- saved trips ---------- */
 .saved { display: flex; flex-wrap: wrap; gap: 8px; }
 .saved:empty { display: none; }
-.saved-chip { display: inline-flex; align-items: center; border: 1.5px solid var(--ink); border-radius: 18px; overflow: hidden; }
+.saved-chip { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; box-sizing: border-box;
+  border: 1.5px solid var(--ink); border-radius: 18px; overflow: hidden; }
 .saved-chip .chip-btn { border: none; border-radius: 0; }
-.chip-edit { min-height: 36px; margin: 0; padding: 0 12px; background: var(--bg); color: var(--muted);
-  border: none; border-left: 1px solid var(--line); font-size: 13px; font-weight: 500; cursor: pointer; }
+/* The name gives way (shortened with "…") so the ring and Edit always fit */
+.chip-name { flex: 1 1 auto; min-width: 0; max-width: 100%; overflow: hidden; }
+.chip-name::part(label) { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip-ring, .chip-edit { flex: 0 0 auto; min-height: 36px; margin: 0; background: var(--bg); border: none;
+  border-left: 1px solid var(--line); cursor: pointer; }
+.chip-ring { min-width: 36px; padding: 0 10px; }
+.chip-edit { padding: 0 12px; color: var(--muted); font-size: 13px; font-weight: 500; }
+/* Reminder ring: empty when off, filled when on */
+.reminder-ring { display: inline-block; width: 12px; height: 12px; box-sizing: border-box;
+  border: 2px solid var(--ink); border-radius: 50%; background: transparent; vertical-align: middle; }
+.chip-ring.on .reminder-ring { background: var(--ink); }
 .btn-secondary { width: 100%; min-height: 48px; margin: 0; border-radius: 24px; background: var(--bg); color: var(--ink);
   border: 1.5px solid var(--ink); font-size: 16px; font-weight: 500; cursor: pointer; }
 .reminder { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }

@@ -146,25 +146,57 @@ public class PlanTripView extends VerticalLayout implements BeforeEnterObserver 
         }
     }
 
-    /** Saved trips as chips at the top: tap to plan, Edit to change the reminder or delete the trip. */
+    /**
+     * Saved trips as chips at the top: tap the name to plan it, the ring to turn its reminder on (filled) or
+     * off (empty), and Edit to change or delete it. Long names are shortened so the buttons always fit.
+     */
     private void showSaved() {
         saved.removeAll();
         for (SavedCommute c : savedCommutes.forDevice(deviceId)) {
-            var open = new Button(c.name() + (c.alertEnabled() ? " · reminder on" : ""), e -> open(c));
-            open.addClassName("chip-btn");
-            var edit = new Button("Edit", e -> new SaveCommuteDialog(c, push, deviceId, changed -> {
-                savedCommutes.update(changed);
-                showSaved();
-            }, () -> {
-                savedCommutes.delete(c.id(), deviceId);
-                showSaved();
-            }).open());
+            var open = new Button(c.name(), e -> open(c));
+            open.addClassNames("chip-btn", "chip-name");
+            open.getElement().setAttribute("title", c.name());
+
+            var ring = new Span();
+            ring.addClassName("reminder-ring");
+            var toggle = new Button(ring, e -> toggleReminder(c));
+            toggle.addClassName("chip-ring");
+            if (c.alertEnabled()) {
+                toggle.addClassName("on");
+            }
+            toggle.getElement().setAttribute("aria-label",
+                    (c.alertEnabled() ? "Turn off the reminder for " : "Turn on a reminder for ") + c.name());
+            toggle.getElement().setAttribute("aria-pressed", String.valueOf(c.alertEnabled()));
+
+            var edit = new Button("Edit", e -> editSaved(c));
             edit.addClassName("chip-edit");
             edit.getElement().setAttribute("aria-label", "Edit or delete " + c.name());
-            var chip = new Div(open, edit);
+
+            var chip = new Div(open, toggle, edit);
             chip.addClassName("saved-chip");
             saved.add(chip);
         }
+    }
+
+    /** The ring turns the reminder on or off; a trip that never had one set up opens Edit instead. */
+    private void toggleReminder(SavedCommute c) {
+        if (!c.alertEnabled() && c.usualDeparture() == null) {
+            editSaved(c);
+            return;
+        }
+        savedCommutes.update(new SavedCommute(c.id(), c.deviceId(), c.name(), c.from(), c.to(), !c.alertEnabled(),
+                c.alertDays(), c.usualDeparture(), c.notifyMinutes(), c.lastNotifiedOn()));
+        showSaved();
+    }
+
+    private void editSaved(SavedCommute c) {
+        new SaveCommuteDialog(c, push, deviceId, changed -> {
+            savedCommutes.update(changed);
+            showSaved();
+        }, () -> {
+            savedCommutes.delete(c.id(), deviceId);
+            showSaved();
+        }).open();
     }
 
     private void open(SavedCommute c) {
