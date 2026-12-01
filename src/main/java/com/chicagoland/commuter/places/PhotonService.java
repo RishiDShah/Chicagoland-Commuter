@@ -47,7 +47,17 @@ public class PhotonService {
 
     /** Places matching the text, best first. Throws IOException when Photon can't be reached. */
     public List<Place> search(String text, int limit) throws IOException {
-        String key = text.trim().toLowerCase(Locale.ROOT) + "|" + limit;
+        return search(text, limit, null);
+    }
+
+    /**
+     * Same, but favoring places near {@code near} (e.g. where the trip starts), so a chain like Chipotle
+     * returns its closest locations.
+     */
+    public List<Place> search(String text, int limit, Place near) throws IOException {
+        String bias = near == null ? "&lat=41.88&lon=-87.75&zoom=10&location_bias_scale=0.3"
+                : String.format(Locale.ROOT, "&lat=%.4f&lon=%.4f&zoom=13&location_bias_scale=0.1", near.lat(), near.lon());
+        String key = text.trim().toLowerCase(Locale.ROOT) + "|" + limit + "|" + bias;
         List<Place> cached = cache.get(key);
         if (cached != null) {
             return cached;
@@ -55,7 +65,7 @@ public class PhotonService {
         // Ask for extra results because some are filtered out or merged
         String query = url + "?q=" + URLEncoder.encode(text.trim(), StandardCharsets.UTF_8)
                 + "&limit=" + (limit * 2 + 4) + "&lang=en"
-                + "&lat=41.88&lon=-87.75&zoom=10&location_bias_scale=0.3"
+                + bias
                 + "&bbox=" + GeocodingService.MIN_LON + "," + GeocodingService.MIN_LAT + ","
                 + GeocodingService.MAX_LON + "," + GeocodingService.MAX_LAT;
         List<Place> places = parse(Http.getString(query, Duration.ofSeconds(6)), limit);

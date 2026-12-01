@@ -22,7 +22,10 @@ import java.util.Locale;
 import java.util.UUID;
 import java.util.function.Consumer;
 
-/** "Save this trip": a name, and optionally a reminder of when to leave on chosen days. */
+/**
+ * "Save this trip": a name, and optionally a reminder of when to leave on chosen days.
+ * Opened with an existing saved trip, it edits it instead: turn the reminder off, change it, or delete the trip.
+ */
 class SaveCommuteDialog extends Dialog {
 
     private final PushService push;
@@ -30,16 +33,31 @@ class SaveCommuteDialog extends Dialog {
     private final Paragraph pushStatus = new Paragraph();
     private final Button enablePush = new Button("Turn on notifications on this phone");
 
+    /** Saving a new trip. */
     SaveCommuteDialog(Place from, Place to, LocalTime usual, PushService push, UUID deviceId,
                       Consumer<SavedCommute> onSave) {
+        this(null, from, to, usual, push, deviceId, onSave, null);
+    }
+
+    /** Editing a saved trip; {@code onDelete} runs when it's deleted. */
+    SaveCommuteDialog(SavedCommute existing, PushService push, UUID deviceId, Consumer<SavedCommute> onSave,
+                      Runnable onDelete) {
+        this(existing, existing.from(), existing.to(),
+                existing.usualDeparture() == null ? LocalTime.of(7, 0) : existing.usualDeparture(),
+                push, deviceId, onSave, onDelete);
+    }
+
+    private SaveCommuteDialog(SavedCommute existing, Place from, Place to, LocalTime usual, PushService push,
+                              UUID deviceId, Consumer<SavedCommute> onSave, Runnable onDelete) {
         this.push = push;
         this.deviceId = deviceId;
         addClassName("save-dialog");
-        setHeaderTitle("Save this trip");
+        setHeaderTitle(existing == null ? "Save this trip" : "Edit saved trip");
 
+        String defaultName = shortName(from) + " → " + shortName(to);
         var name = new TextField("Name");
         name.addClassName("field");
-        name.setValue(shortName(from) + " → " + shortName(to));
+        name.setValue(existing == null ? defaultName : existing.name());
         name.setWidthFull();
 
         var remind = new Checkbox("Remind me when to leave");
@@ -48,7 +66,7 @@ class SaveCommuteDialog extends Dialog {
         days.addClassName("field");
         days.setItems(DayOfWeek.values());
         days.setItemLabelGenerator(d -> d.getDisplayName(TextStyle.SHORT, Locale.US));
-        days.setValue(SavedCommute.WEEKDAYS);
+        days.setValue(existing == null || existing.alertDays().isEmpty() ? SavedCommute.WEEKDAYS : existing.alertDays());
 
         var leaveAround = new TimePicker("I usually leave around");
         leaveAround.addClassName("field");
@@ -60,7 +78,7 @@ class SaveCommuteDialog extends Dialog {
         notify.addClassName("field");
         notify.setItems(5, 10, 15, 20, 30);
         notify.setItemLabelGenerator(m -> m + " minutes before I need to leave");
-        notify.setValue(10);
+        notify.setValue(existing == null ? 10 : existing.notifyMinutes());
 
         enablePush.addClassName("btn-secondary");
         pushStatus.addClassName("message");
@@ -70,23 +88,38 @@ class SaveCommuteDialog extends Dialog {
 
         var reminder = new Div(days, leaveAround, notify, enablePush, pushStatus, hint);
         reminder.addClassName("reminder");
-        reminder.setVisible(false);
         remind.addValueChangeListener(e -> reminder.setVisible(e.getValue()));
+        remind.setValue(existing != null && existing.alertEnabled());
+        reminder.setVisible(remind.getValue());
         updatePushState();
 
         add(new Div(name, remind, reminder));
         getElement().getClassList().add("stack");
 
         var save = new Button("Save", e -> {
-            var commute = new SavedCommute(null, deviceId, name.getValue().isBlank() ? name.getPlaceholder() : name.getValue(),
+            var commute = new SavedCommute(existing == null ? null : existing.id(), deviceId,
+                    name.getValue().isBlank() ? defaultName : name.getValue().trim(),
                     from, to, remind.getValue(), days.getValue().isEmpty() ? EnumSet.copyOf(SavedCommute.WEEKDAYS)
-                    : EnumSet.copyOf(days.getValue()), leaveAround.getValue(), notify.getValue(), null);
+                    : EnumSet.copyOf(days.getValue()),
+                    leaveAround.isEmpty() ? usual : leaveAround.getValue(), notify.getValue(),
+                    existing == null ? null : existing.lastNotifiedOn());
             onSave.accept(commute);
             close();
         });
         save.addClassName("btn-primary");
         var cancel = new Button("Cancel", e -> close());
         cancel.addClassName("link-btn");
+        if (onDelete != null) {
+            var delete = new Button("Delete trip", e -> {
+                onDelete.run();
+                close();
+            });
+            delete.addClassNames("link-btn", "danger");
+            // Red, and on the far left away from Save; set on the button because Vaadin's button styles win otherwise
+            delete.getStyle().set("--lumo-primary-text-color", "var(--danger)").set("color", "var(--danger)")
+                    .set("margin-right", "auto");
+            getFooter().add(delete);
+        }
         getFooter().add(cancel, save);
 
         // Asking for notification permission has to happen right in the tap, so it's wired up in the browser

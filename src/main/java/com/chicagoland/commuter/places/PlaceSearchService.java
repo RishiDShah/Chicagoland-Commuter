@@ -3,6 +3,10 @@ package com.chicagoland.commuter.places;
 import com.chicagoland.commuter.gtfs.StopSearchService;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,6 +36,14 @@ public class PlaceSearchService {
     }
 
     public List<Place> search(String text, int offset, int limit) {
+        return search(text, offset, limit, null);
+    }
+
+    /**
+     * Same, measured from {@code near} (the trip's start, or where you are): each result shows how far away it is,
+     * and when several share a name, like a chain's locations, the closest comes first.
+     */
+    public List<Place> search(String text, int offset, int limit, Place near) {
         if (text == null || text.trim().length() < 2 || offset > 0) {
             return List.of();
         }
@@ -41,7 +53,7 @@ public class PlaceSearchService {
             result.addAll(geocoder.geocode(text));
         }
         try {
-            for (Place p : photon.search(text, max)) {
+            for (Place p : photon.search(text, max, near)) {
                 if (result.size() >= max) {
                     break;
                 }
@@ -55,7 +67,39 @@ public class PlaceSearchService {
                 result.add(new Place(s.name(), s.kind(), s.lat(), s.lon(), s.stopId(), Place.Kind.STATION));
             }
         }
-        return List.copyOf(result.subList(0, Math.min(max, result.size())));
+        List<Place> found = result.subList(0, Math.min(max, result.size()));
+        return near == null ? List.copyOf(found) : nearestFirst(found, near);
+    }
+
+    /**
+     * Puts each group of same-named places (a chain's locations) in order of distance, keeping groups where the
+     * search ranked their first member, and adds the distance to every result.
+     */
+    static List<Place> nearestFirst(List<Place> places, Place near) {
+        Map<String, List<Place>> groups = new LinkedHashMap<>();
+        for (Place p : places) {
+            groups.computeIfAbsent(p.label().toLowerCase(Locale.ROOT), k -> new ArrayList<>()).add(p);
+        }
+        List<Place> result = new ArrayList<>();
+        for (List<Place> group : groups.values()) {
+            group.sort(Comparator.comparingDouble(p -> distance(near, p)));
+            for (Place p : group) {
+                String miles = miles(distance(near, p));
+                result.add(new Place(p.label(), p.detail() == null ? miles : miles + " · " + p.detail(), p.lat(),
+                        p.lon(), p.stopId(), p.kind()));
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    private static double distance(Place a, Place b) {
+        return Places.meters(a.lat(), a.lon(), b.lat(), b.lon());
+    }
+
+    /** "0.3 mi", "2.4 mi", "18 mi". */
+    static String miles(double meters) {
+        double mi = meters / 1609.344;
+        return mi < 10 ? String.format(Locale.US, "%.1f mi", mi) : Math.round(mi) + " mi";
     }
 
     /** The Census address and a Photon address for the same spot. */

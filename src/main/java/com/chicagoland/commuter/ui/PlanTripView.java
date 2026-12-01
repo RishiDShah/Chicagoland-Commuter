@@ -35,6 +35,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /** Home screen: pick a start, a destination and a time, and compare the ways to get there. */
 @Route("")
@@ -60,6 +61,8 @@ public class PlanTripView extends VerticalLayout implements BeforeEnterObserver 
     private final Div results = new Div();
     /** True until the person picks a time themselves; while true, "Leave at" follows the clock. */
     private boolean followNow = true;
+    /** Where the phone is, if it has already allowed location; used to rank search results by distance. */
+    private Place here;
     private Registration pollRegistration;
     private List<TripOption> lastOptions = List.of();
     private TripOption.Kind filter;
@@ -82,8 +85,10 @@ public class PlanTripView extends VerticalLayout implements BeforeEnterObserver 
         var header = new Div(title, subtitle);
         header.addClassName("header");
 
-        from = placePicker("From", "Search a place or address", places);
-        to = placePicker("To", "Search a place or address, e.g. UIC", places);
+        // Results are measured from where you are (From box), or from the trip's start (To box)
+        from = placePicker("From", "Search a place or address", places, () -> here);
+        to = placePicker("To", "Search a place or address, e.g. UIC", places,
+                () -> this.from.isEmpty() ? here : this.from.getValue());
 
         useLocation.addClassName("link-btn");
         useLocation.addClickListener(e -> requestLocation());
@@ -141,19 +146,22 @@ public class PlanTripView extends VerticalLayout implements BeforeEnterObserver 
         }
     }
 
-    /** Saved trips as chips at the top: tap to plan, × to delete. */
+    /** Saved trips as chips at the top: tap to plan, Edit to change the reminder or delete the trip. */
     private void showSaved() {
         saved.removeAll();
         for (SavedCommute c : savedCommutes.forDevice(deviceId)) {
             var open = new Button(c.name() + (c.alertEnabled() ? " · reminder on" : ""), e -> open(c));
             open.addClassName("chip-btn");
-            var remove = new Button("×", e -> {
+            var edit = new Button("Edit", e -> new SaveCommuteDialog(c, push, deviceId, changed -> {
+                savedCommutes.update(changed);
+                showSaved();
+            }, () -> {
                 savedCommutes.delete(c.id(), deviceId);
                 showSaved();
-            });
-            remove.addClassName("chip-remove");
-            remove.getElement().setAttribute("aria-label", "Delete " + c.name());
-            var chip = new Div(open, remove);
+            }).open());
+            edit.addClassName("chip-edit");
+            edit.getElement().setAttribute("aria-label", "Edit or delete " + c.name());
+            var chip = new Div(open, edit);
             chip.addClassName("saved-chip");
             saved.add(chip);
         }
@@ -268,7 +276,14 @@ public class PlanTripView extends VerticalLayout implements BeforeEnterObserver 
     @ClientCallable
     private void locationFound(double lat, double lon) {
         useLocation.setText("Use my location");
-        from.setValue(Place.currentLocation(lat, lon));
+        here = Place.currentLocation(lat, lon);
+        from.setValue(here);
+    }
+
+    /** Location from a phone that had already allowed it, read without asking again. */
+    @ClientCallable
+    private void quietLocation(double lat, double lon) {
+        here = Place.currentLocation(lat, lon);
     }
 
     @ClientCallable
@@ -280,6 +295,19 @@ public class PlanTripView extends VerticalLayout implements BeforeEnterObserver 
 
     @Override
     protected void onAttach(AttachEvent event) {
+        // If location was allowed before, read it (no prompt) so "Chipotle" finds the one nearest you
+        getElement().executeJs("""
+                const view = $0;
+                if (navigator.permissions && navigator.geolocation) {
+                  navigator.permissions.query({ name: 'geolocation' }).then(status => {
+                    if (status.state === 'granted') {
+                      navigator.geolocation.getCurrentPosition(
+                        p => view.$server.quietLocation(p.coords.latitude, p.coords.longitude),
+                        () => {}, { maximumAge: 300000, timeout: 10000 });
+                    }
+                  }).catch(() => {});
+                }
+                """, getElement());
         // Check back every 15 seconds to keep "Leave at" on the current time
         event.getUI().setPollInterval(15_000);
         pollRegistration = event.getUI().addPollListener(e -> {
@@ -316,7 +344,8 @@ public class PlanTripView extends VerticalLayout implements BeforeEnterObserver 
         }
     }
 
-    private static ComboBox<Place> placePicker(String label, String placeholder, PlaceSearchService places) {
+    private static ComboBox<Place> placePicker(String label, String placeholder, PlaceSearchService places,
+                                               Supplier<Place> near) {
         var box = new ComboBox<Place>(label);
         box.addClassName("field");
         box.setPlaceholder(placeholder);
@@ -332,7 +361,7 @@ public class PlanTripView extends VerticalLayout implements BeforeEnterObserver 
                 .withProperty("detail", p -> p.detail() == null ? "" : p.detail()));
         // Loads matches as you type, a page at a time
         box.setItems((CallbackDataProvider.FetchCallback<Place, String>) query ->
-                places.search(query.getFilter().orElse(""), query.getOffset(), query.getLimit()).stream());
+                places.search(query.getFilter().orElse(""), query.getOffset(), query.getLimit(), near.get()).stream());
         return box;
     }
 

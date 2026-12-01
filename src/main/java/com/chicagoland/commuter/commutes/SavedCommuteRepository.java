@@ -45,6 +45,17 @@ public class SavedCommuteRepository {
                 c.usualDeparture() == null ? null : Time.valueOf(c.usualDeparture()), c.notifyMinutes());
     }
 
+    /** Changes a saved trip's name and reminder settings (only the device that saved it can). */
+    public void update(SavedCommute c) {
+        jdbc.update("""
+                UPDATE saved_commute SET name = ?, alert_enabled = ?, alert_days = ?, usual_departure = ?,
+                    notify_minutes = ?
+                WHERE id = ? AND device_id = ?
+                """, c.name(), c.alertEnabled(), SavedCommute.toMask(c.alertDays()),
+                c.usualDeparture() == null ? null : Time.valueOf(c.usualDeparture()), c.notifyMinutes(),
+                c.id(), c.deviceId());
+    }
+
     public List<SavedCommute> forDevice(UUID deviceId) {
         return jdbc.query("SELECT * FROM saved_commute WHERE device_id = ? ORDER BY id", this::map, deviceId);
     }

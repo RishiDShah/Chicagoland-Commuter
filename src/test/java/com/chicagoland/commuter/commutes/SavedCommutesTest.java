@@ -130,4 +130,37 @@ class SavedCommutesTest {
         var restarted = new PushService(jdbc, "mailto:alerts@example.com");
         assertThat(restarted.publicKey()).isEqualTo(first);
     }
+
+    @Test
+    void editingCanTurnTheReminderOffAndChangeIt() {
+        long id = saveWithReminder(EnumSet.copyOf(SavedCommute.WEEKDAYS));
+        allowNotifications();
+        var saved = commutes.find(id, device).orElseThrow();
+
+        commutes.update(new SavedCommute(id, device, "Morning commute", BARTLETT, UIC, false, saved.alertDays(),
+                saved.usualDeparture(), saved.notifyMinutes(), null));
+
+        var off = commutes.find(id, device).orElseThrow();
+        assertThat(off.name()).isEqualTo("Morning commute");
+        assertThat(off.alertEnabled()).isFalse();
+        assertThat(alerts.alertsDue(DAY.atTime(7, 20))).isEmpty();
+
+        commutes.update(new SavedCommute(id, device, "Morning commute", BARTLETT, UIC, true,
+                EnumSet.of(DayOfWeek.TUESDAY), LocalTime.of(7, 15), 15, null));
+        var on = commutes.find(id, device).orElseThrow();
+        assertThat(on.alertDays()).containsExactly(DayOfWeek.TUESDAY);
+        assertThat(on.notifyMinutes()).isEqualTo(15);
+        // 15 minutes before the 7:28 train
+        assertThat(alerts.alertsDue(DAY.atTime(7, 13))).hasSize(1);
+    }
+
+    @Test
+    void anotherPhoneCannotEditSomeoneElsesTrip() {
+        long id = saveWithReminder(EnumSet.copyOf(SavedCommute.WEEKDAYS));
+
+        commutes.update(new SavedCommute(id, UUID.randomUUID(), "Hijacked", BARTLETT, UIC, false,
+                SavedCommute.WEEKDAYS, LocalTime.of(7, 0), 10, null));
+
+        assertThat(commutes.find(id, device).orElseThrow().name()).isEqualTo("Bartlett → UIC");
+    }
 }
