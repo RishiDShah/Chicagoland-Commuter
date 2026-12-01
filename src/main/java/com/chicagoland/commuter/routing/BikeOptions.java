@@ -62,7 +62,7 @@ public class BikeOptions implements TripPlanner.PlanStep {
         streets.route(c.from().lat(), c.from().lon(), c.to().lat(), c.to().lon(), StreetRouter.Mode.BIKE)
                 .ifPresent(route -> {
                     var coverage = lanes.coverage(route.points());
-                    int start = c.departSecs();
+                    int start = c.startFor(route.seconds());
                     var leg = new Journey.Bike(c.from().label(), c.to().label(), start, start + route.seconds(),
                             route.meters(), coverage == null ? null : coverage.lane(),
                             coverage == null ? null : coverage.protectedLane(), null);
@@ -143,11 +143,11 @@ public class BikeOptions implements TripPlanner.PlanStep {
         if (access.isEmpty()) {
             return;
         }
-        List<Journey> found = new Raptor(tt).search(access, c.departSecs(), c.egress(), false);
+        var found = c.bestJourney(new Raptor(tt), access, false);
         if (found.isEmpty()) {
             return;
         }
-        Journey best = TripPlanner.pickBest(found);
+        Journey best = found.get();
         Integer stop = tt.stopIndex(best.accessStopId());
         Candidate cand = stop == null ? null : chosenFor.get(stop);
         if (cand == null || !(best.legs().getFirst() instanceof Journey.Walk opening)) {

@@ -54,6 +54,11 @@ public class PlanTripView extends VerticalLayout implements BeforeEnterObserver 
     private final ComboBox<Place> to;
     private final DatePicker leaveDate = new DatePicker();
     private final TimeField leaveTime = new TimeField();
+    private final Button leaveMode = new Button("Leave at");
+    private final Button arriveMode = new Button("Arrive by");
+    private final Paragraph leaveBy = new Paragraph();
+    /** Plan to be there by the chosen time instead of leaving at it. */
+    private boolean arriveBy;
     private final Button useNow = new Button("Use current time");
     private final Button useLocation = new Button("Use my location");
     private final Div chips = new Div();
@@ -99,11 +104,20 @@ public class PlanTripView extends VerticalLayout implements BeforeEnterObserver 
         setLeaveAtToNow();
         leaveDate.addValueChangeListener(e -> pickedByHand(e.isFromClient()));
         leaveTime.addValueChangeListener(e -> pickedByHand(e.isFromClient()));
-        var leaveLabel = new Span("Leave at");
-        leaveLabel.addClassName("field-label");
+        // "Leave at" or "Arrive by": a two-way switch above the date and time
+        leaveMode.addClassNames("mode-btn", "on");
+        arriveMode.addClassName("mode-btn");
+        leaveMode.getElement().setAttribute("aria-pressed", "true");
+        arriveMode.getElement().setAttribute("aria-pressed", "false");
+        leaveMode.addClickListener(e -> setArriveBy(false));
+        arriveMode.addClickListener(e -> setArriveBy(true));
+        var mode = new Div(leaveMode, arriveMode);
+        mode.addClassName("mode-switch");
+        mode.getElement().setAttribute("role", "group");
+        mode.getElement().setAttribute("aria-label", "Leave at or arrive by");
         var leaveRow = new Div(leaveDate, leaveTime);
         leaveRow.addClassName("leave-row");
-        var leaveAt = new Div(leaveLabel, leaveRow);
+        var leaveAt = new Div(mode, leaveRow);
         leaveAt.addClassName("leave-at");
         useNow.addClassName("link-btn");
         useNow.setVisible(false);
@@ -129,7 +143,10 @@ public class PlanTripView extends VerticalLayout implements BeforeEnterObserver 
         saveTrip.setVisible(false);
         saveTrip.addClickListener(e -> openSaveDialog());
 
-        add(header, saved, from, useLocation, to, leaveAt, useNow, plan, notices, chips, results, saveTrip);
+        leaveBy.addClassName("leave-by");
+        leaveBy.setVisible(false);
+
+        add(header, saved, from, useLocation, to, leaveAt, useNow, plan, notices, leaveBy, chips, results, saveTrip);
     }
 
     /** Opening "/?commute=12" (e.g. from a notification) fills in that saved trip and plans it. */
@@ -212,6 +229,11 @@ public class PlanTripView extends VerticalLayout implements BeforeEnterObserver 
             return;
         }
         LocalTime usual = leaveTime.isEmpty() ? LocalTime.of(7, 0) : leaveTime.getValue();
+        if (arriveBy) {
+            // Reminders work from when you leave, so use the best option's departure
+            usual = lastOptions.stream().filter(o -> o.kind() != TripOption.Kind.DRIVE).findFirst()
+                    .map(o -> LocalTime.ofSecondOfDay(Math.floorMod(o.journey().leaveAt(), 86_400))).orElse(usual);
+        }
         new SaveCommuteDialog(from.getValue(), to.getValue(), usual, push, deviceId, commute -> {
             savedCommutes.save(commute);
             showSaved();
@@ -220,6 +242,7 @@ public class PlanTripView extends VerticalLayout implements BeforeEnterObserver 
 
     private void plan() {
         saveTrip.setVisible(false);
+        leaveBy.setVisible(false);
         results.removeAll();
         notices.removeAll();
         chips.removeAll();
@@ -231,17 +254,26 @@ public class PlanTripView extends VerticalLayout implements BeforeEnterObserver 
             return;
         }
         if (leaveDate.isEmpty() || leaveTime.isEmpty()) {
-            results.add(message("Choose a date and time to leave."));
+            results.add(message(arriveBy ? "Choose when you need to be there." : "Choose a date and time to leave."));
             return;
         }
         var plan = planner.plan(from.getValue(), to.getValue(),
-                LocalDateTime.of(leaveDate.getValue(), leaveTime.getValue()));
+                LocalDateTime.of(leaveDate.getValue(), leaveTime.getValue()), arriveBy);
         plan.notices().forEach(n -> notices.add(message(n)));
         if (plan.options().isEmpty()) {
             results.add(message(plan.message()));
         }
         lastOptions = plan.options();
         saveTrip.setVisible(!lastOptions.isEmpty());
+        // Arriving by a time, say up front when to leave for the best option
+        leaveBy.setVisible(false);
+        if (arriveBy) {
+            lastOptions.stream().filter(o -> o.kind() != TripOption.Kind.DRIVE).findFirst().ifPresent(o -> {
+                leaveBy.setText("Leave by " + JourneyCard.clock(o.journey().leaveAt()) + " to arrive by "
+                        + JourneyCard.clock(leaveTime.getValue().toSecondOfDay()) + ".");
+                leaveBy.setVisible(true);
+            });
+        }
         filter = null;
         showChips();
         showResults();
@@ -368,9 +400,40 @@ public class PlanTripView extends VerticalLayout implements BeforeEnterObserver 
         }
     }
 
+    /**
+     * Switches between "Leave at" and "Arrive by". Arriving by a time starts an hour from now (rounded up to the
+     * next quarter hour) and doesn't follow the clock; going back to "Leave at" follows the clock again.
+     */
+    private void setArriveBy(boolean value) {
+        if (arriveBy == value) {
+            return;
+        }
+        arriveBy = value;
+        leaveMode.setClassName("on", !value);
+        arriveMode.setClassName("on", value);
+        leaveMode.getElement().setAttribute("aria-pressed", String.valueOf(!value));
+        arriveMode.getElement().setAttribute("aria-pressed", String.valueOf(value));
+        if (value) {
+            followNow = false;
+            useNow.setVisible(false);
+            LocalDateTime inAnHour = LocalDateTime.now(CHICAGO).plusHours(1).withSecond(0).withNano(0);
+            int roundUp = (15 - inAnHour.getMinute() % 15) % 15;
+            LocalDateTime target = inAnHour.plusMinutes(roundUp);
+            leaveDate.setValue(target.toLocalDate());
+            leaveTime.setValue(target.toLocalTime());
+        } else {
+            followNow = true;
+            useNow.setVisible(false);
+            setLeaveAtToNow();
+        }
+        if (!lastOptions.isEmpty()) {
+            plan();
+        }
+    }
+
     /** Picking a date or time yourself means planning ahead, so stop following the clock. */
     private void pickedByHand(boolean fromClient) {
-        if (fromClient) {
+        if (fromClient && !arriveBy) {
             followNow = false;
             useNow.setVisible(true);
         }

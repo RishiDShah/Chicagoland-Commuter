@@ -184,4 +184,45 @@ class TripPlannerTest {
         var feed = new GtfsProperties.Feed(id, name, "https://example.test/" + id + ".zip", null, null);
         return new GtfsImporter.FeedFile(feed, zip, GtfsDownloader.sha256(zip), feed.url());
     }
+
+    @Test
+    void arriveByLeavesAsLateAsPossible() {
+        // Tuesday: be at UIC by 8:45. The 7:28 Metra and the 157 get there at 8:35.
+        var plan = planner.plan(BARTLETT, UIC, LocalDateTime.of(2026, 11, 17, 8, 45), true);
+
+        var transit = plan.options().stream().filter(o -> o.kind() == TripOption.Kind.TRANSIT).findFirst().orElseThrow();
+        assertThat(transit.journey().leaveAt()).isEqualTo(7 * 3600 + 28 * 60);
+        assertThat(transit.journey().arriveAt()).isLessThanOrEqualTo(8 * 3600 + 45 * 60);
+    }
+
+    @Test
+    void arriveByTooEarlyFindsNoTransit() {
+        var plan = planner.plan(BARTLETT, UIC, LocalDateTime.of(2026, 11, 17, 8, 30), true);
+
+        assertThat(plan.options()).noneMatch(o -> o.kind() == TripOption.Kind.TRANSIT);
+    }
+
+    @Test
+    void arriveByWorksForParkAndRideBikeDivvyAndDriving() {
+        int nineFortyFive = 9 * 3600 + 45 * 60;
+        var fromElgin = planner.plan(HOME, UIC, LocalDateTime.of(2026, 11, 17, 8, 45), true);
+        var parkAndRide = fromElgin.options().stream().filter(o -> o.kind() == TripOption.Kind.PARK_AND_RIDE)
+                .findFirst().orElseThrow();
+        assertThat(parkAndRide.journey().arriveAt()).isLessThanOrEqualTo(8 * 3600 + 45 * 60);
+        // Leave home just in time to drive, park and catch the train
+        var drive = (Journey.Drive) parkAndRide.journey().legs().getFirst();
+        var train = (Journey.Ride) parkAndRide.journey().legs().get(2);
+        assertThat(drive.end() + TripPlanner.PARKING_SECS).isEqualTo(train.start());
+
+        var fromRiverNorth = planner.plan(RIVER_NORTH, UIC, LocalDateTime.of(2026, 11, 17, 9, 45), true);
+        var bike = fromRiverNorth.options().stream().filter(o -> o.kind() == TripOption.Kind.BIKE)
+                .findFirst().orElseThrow();
+        assertThat(bike.journey().arriveAt()).isEqualTo(nineFortyFive);   // bike so you get there right at 9:45
+        var divvy = fromRiverNorth.options().stream().filter(o -> o.kind() == TripOption.Kind.BIKE_AND_TRAIN)
+                .findFirst().orElseThrow();
+        assertThat(divvy.journey().arriveAt()).isLessThanOrEqualTo(nineFortyFive);
+        var driveAll = fromElgin.options().stream().filter(o -> o.kind() == TripOption.Kind.DRIVE)
+                .findFirst().orElseThrow();
+        assertThat(driveAll.journey().arriveAt()).isEqualTo(8 * 3600 + 45 * 60);
+    }
 }

@@ -13,6 +13,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -52,6 +53,9 @@ public class TripPlanner {
     public record Plan(List<TripOption> options, String message, List<String> notices) {
     }
 
+    /** "Arrive by" looks at departures up to this long before the arrival time. */
+    static final int ARRIVE_BY_WINDOW_SECS = 3 * 3600;
+
     private final TimetableLoader loader;
     private final StreetRouter streets;
     private final TrafficModel traffic;
@@ -63,12 +67,47 @@ public class TripPlanner {
         void apply(PlanContext context);
     }
 
-    /** Everything a planning step needs, and the options found so far. */
-    public record PlanContext(Place from, Place to, LocalDateTime when, Timetable timetable,
+    /**
+     * Everything a planning step needs, and the options found so far.
+     *
+     * @param when     the time to leave, or with {@code arriveBy} the time to be there
+     * @param arriveBy plan to arrive by {@code when} (leaving as late as possible) instead of leaving at it
+     */
+    public record PlanContext(Place from, Place to, LocalDateTime when, boolean arriveBy, Timetable timetable,
                               Map<Integer, Integer> walkAccess, Map<Integer, Integer> egress,
                               List<TripOption> options, List<String> notices) {
-        public int departSecs() {
+
+        public PlanContext(Place from, Place to, LocalDateTime when, Timetable timetable,
+                           Map<Integer, Integer> walkAccess, Map<Integer, Integer> egress,
+                           List<TripOption> options, List<String> notices) {
+            this(from, to, when, false, timetable, walkAccess, egress, options, notices);
+        }
+
+        /** The chosen time as seconds after midnight: departure, or arrival with {@code arriveBy}. */
+        public int timeSecs() {
             return when.toLocalTime().toSecondOfDay();
+        }
+
+        /** The departure time (only meaningful when not planning to arrive by a time). */
+        public int departSecs() {
+            return timeSecs();
+        }
+
+        /** When a trip of fixed length (biking, driving) should start. */
+        public int startFor(int durationSecs) {
+            return arriveBy ? timeSecs() - durationSecs : timeSecs();
+        }
+
+        /**
+         * The best way to ride from these starting stops: the soonest arrival when leaving at the time, or
+         * the latest departure that still arrives on time.
+         */
+        public Optional<Journey> bestJourney(Raptor raptor, Map<Integer, Integer> access, boolean allowNoRide) {
+            if (arriveBy) {
+                return latestArrivingBy(raptor, access, egress, timeSecs(), allowNoRide);
+            }
+            List<Journey> found = raptor.search(access, departSecs(), egress, allowNoRide);
+            return found.isEmpty() ? Optional.empty() : Optional.of(pickBest(found));
         }
     }
 
@@ -80,6 +119,12 @@ public class TripPlanner {
     }
 
     public Plan plan(Place from, Place to, LocalDateTime when) {
+        return plan(from, to, when, false);
+    }
+
+    /** With {@code arriveBy}, {@code time} is when to be at the destination; options leave as late as they can. */
+    public Plan plan(Place from, Place to, LocalDateTime time, boolean arriveBy) {
+        LocalDateTime when = time;
         if (Timetable.meters(from.lat(), from.lon(), to.lat(), to.lon()) < 50) {
             return new Plan(List.of(), "Start and destination are the same place.", List.of());
         }
@@ -88,7 +133,7 @@ public class TripPlanner {
         List<TripOption> options = new ArrayList<>();
         Map<Integer, Integer> walkAccess = tt.stopsNear(from.lat(), from.lon(), MAX_ACCESS_WALK_METERS);
         Map<Integer, Integer> egress = tt.stopsNear(to.lat(), to.lon(), MAX_ACCESS_WALK_METERS);
-        var context = new PlanContext(from, to, when, tt, walkAccess, egress, options, notices);
+        var context = new PlanContext(from, to, when, arriveBy, tt, walkAccess, egress, options, notices);
 
         if (!egress.isEmpty()) {
             transitOptions(context);
@@ -107,13 +152,16 @@ public class TripPlanner {
         }
 
         List<TripOption> sorted = new ArrayList<>(options);
-        // Best first; driving the whole way is shown last, as a comparison
-        sorted.sort(Comparator.comparing((TripOption o) -> o.kind() == TripOption.Kind.DRIVE)
-                .thenComparingInt(TripOption::score));
+        // Best first; driving the whole way is shown last, as a comparison. Arriving by a time, "best" means
+        // leaving as late as possible (each transfer counts like leaving 10 minutes earlier).
+        Comparator<TripOption> best = arriveBy
+                ? Comparator.comparingInt(o -> -o.journey().leaveAt() + TRANSFER_PENALTY_SECS * o.journey().transfers())
+                : Comparator.comparingInt(TripOption::score);
+        sorted.sort(Comparator.comparing((TripOption o) -> o.kind() == TripOption.Kind.DRIVE).thenComparing(best));
         String message = sorted.isEmpty()
                 ? egress.isEmpty() && walkAccess.isEmpty()
                     ? "No transit near either place on " + when.toLocalDate() + "."
-                    : "No trips found for the rest of that day."
+                    : arriveBy ? "No trips get there by that time." : "No trips found for the rest of that day."
                 : null;
         return new Plan(List.copyOf(sorted), message, List.copyOf(notices));
     }
@@ -127,6 +175,10 @@ public class TripPlanner {
             return;
         }
         var raptor = new Raptor(c.timetable());
+        if (c.arriveBy()) {
+            arriveByTransitOptions(c, raptor);
+            return;
+        }
         int depart = c.departSecs();
         List<Journey> found = new ArrayList<>();
         for (int i = 0; i < 6; i++) {
@@ -148,6 +200,62 @@ public class TripPlanner {
             boolean walkOnly = j.legs().stream().noneMatch(l -> l instanceof Journey.Ride);
             c.options().add(new TripOption(TripOption.Kind.TRANSIT, walkOnly ? "Walk" : titleFor(j), j, List.of()));
         }
+    }
+
+    /**
+     * Arriving by a time: the latest departure that makes it, then the connection before that, and so on
+     * (up to 3), latest first.
+     */
+    private void arriveByTransitOptions(PlanContext c, Raptor raptor) {
+        List<Journey> found = new ArrayList<>();
+        int deadline = c.timeSecs();
+        for (int i = 0; i < 3; i++) {
+            Optional<Journey> j = latestArrivingBy(raptor, c.walkAccess(), c.egress(), deadline, true);
+            if (j.isEmpty()) {
+                break;
+            }
+            found.add(j.get());
+            if (j.get().legs().stream().noneMatch(l -> l instanceof Journey.Ride)) {
+                break;
+            }
+            deadline = j.get().arriveAt() - 60;   // an earlier connection for the next option
+        }
+        for (Journey j : withoutDominated(found)) {
+            boolean walkOnly = j.legs().stream().noneMatch(l -> l instanceof Journey.Ride);
+            c.options().add(new TripOption(TripOption.Kind.TRANSIT, walkOnly ? "Walk" : titleFor(j), j, List.of()));
+        }
+    }
+
+    /**
+     * The journey that leaves latest and still arrives by {@code deadline}. Arrival time only grows as the
+     * departure gets later, so the latest departure is found by halving the search window (about 8 searches).
+     */
+    static Optional<Journey> latestArrivingBy(Raptor raptor, Map<Integer, Integer> access, Map<Integer, Integer> egress,
+                                              int deadline, boolean allowNoRide) {
+        int lo = Math.max(0, deadline - ARRIVE_BY_WINDOW_SECS);
+        Journey best = onTime(raptor.search(access, lo, egress, allowNoRide), deadline);
+        if (best == null) {
+            return Optional.empty();   // even leaving at the start of the window is too late
+        }
+        lo = Math.max(lo, best.leaveAt());
+        int hi = deadline;
+        while (hi - lo > 60) {
+            int mid = (lo + hi) >>> 1;
+            Journey j = onTime(raptor.search(access, mid, egress, allowNoRide), deadline);
+            if (j != null) {
+                best = j;
+                lo = Math.max(mid, j.leaveAt());
+            } else {
+                hi = mid;
+            }
+        }
+        return Optional.of(best);
+    }
+
+    /** The best of the journeys that arrive by the deadline, or null. */
+    private static Journey onTime(List<Journey> found, int deadline) {
+        List<Journey> inTime = found.stream().filter(j -> j.arriveAt() <= deadline).toList();
+        return inTime.isEmpty() ? null : pickBest(inTime);
     }
 
     /** Drops journeys where a later one (leaving later) arrives at the same time or sooner. */
@@ -188,16 +296,17 @@ public class TripPlanner {
                 .forEach(e -> {
                     int stop = tt.stopIndex(e.getKey());
                     int driveSecs = e.getValue();
-                    List<Journey> journeys = raptor.search(Map.of(stop, driveSecs + PARKING_SECS), c.departSecs(),
-                            c.egress(), false);
-                    if (journeys.isEmpty()) {
+                    Optional<Journey> journey = c.bestJourney(raptor, Map.of(stop, driveSecs + PARKING_SECS), false);
+                    if (journey.isEmpty()) {
                         return;
                     }
-                    Journey j = withDriveStart(pickBest(journeys), c.from(), tt.stopNames[stop], driveSecs);
+                    Journey j = withDriveStart(journey.get(), c.from(), tt.stopNames[stop], driveSecs);
                     found.add(new TripOption(TripOption.Kind.PARK_AND_RIDE, "Park & ride at " + tt.stopNames[stop],
                             j, List.of("Includes " + PARKING_SECS / 60 + " min to park and get to the platform")));
                 });
-        found.sort(Comparator.comparingInt(TripOption::score));
+        found.sort(c.arriveBy()
+                ? Comparator.comparingInt(o -> -o.journey().leaveAt() + TRANSFER_PENALTY_SECS * o.journey().transfers())
+                : Comparator.comparingInt(TripOption::score));
         Set<String> seenTrips = new HashSet<>();
         int kept = 0;
         for (TripOption o : found) {
@@ -230,7 +339,7 @@ public class TripPlanner {
         streets.route(c.from().lat(), c.from().lon(), c.to().lat(), c.to().lon(), StreetRouter.Mode.CAR)
                 .ifPresent(route -> {
                     var adjusted = traffic.adjust(route, c.when());
-                    int start = c.departSecs();
+                    int start = c.startFor(adjusted.seconds());
                     int end = start + adjusted.seconds();
                     var leg = new Journey.Drive(c.from().label(), c.to().label(), start, end, route.meters(),
                             adjusted.usedCityTraffic());

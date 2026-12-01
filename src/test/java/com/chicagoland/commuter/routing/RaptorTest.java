@@ -130,4 +130,23 @@ class RaptorTest {
 
         assertThat(TripPlanner.withoutDominated(List.of(early, later, other))).containsExactly(later, other);
     }
+
+    @Test
+    void arriveByPicksTheLatestTrainThatMakesIt() {
+        trip("t700", TRAIN, new int[] {a, b}, t(7, 0), t(7, 20));
+        trip("t730", TRAIN, new int[] {a, b}, t(7, 30), t(7, 50));
+        trip("t800", TRAIN, new int[] {a, b}, t(8, 0), t(8, 20));
+        var raptor = new Raptor(builder.build(500));
+
+        var j = TripPlanner.latestArrivingBy(raptor, Map.of(a, 0), Map.of(b, 0), t(8, 0), true).orElseThrow();
+
+        assertThat(((Journey.Ride) j.legs().getFirst()).tripId()).isEqualTo("t730");
+        assertThat(j.leaveAt()).isEqualTo(t(7, 30));
+        assertThat(j.arriveAt()).isLessThanOrEqualTo(t(8, 0));
+        // Exactly on time counts
+        assertThat(TripPlanner.latestArrivingBy(raptor, Map.of(a, 0), Map.of(b, 0), t(8, 20), true).orElseThrow()
+                .leaveAt()).isEqualTo(t(8, 0));
+        // Nothing gets there before the first train arrives
+        assertThat(TripPlanner.latestArrivingBy(raptor, Map.of(a, 0), Map.of(b, 0), t(7, 10), true)).isEmpty();
+    }
 }

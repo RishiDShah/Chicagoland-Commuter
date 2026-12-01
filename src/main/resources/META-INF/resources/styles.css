@@ -188,3 +188,11 @@ vaadin-date-time-picker.field::part(label) {
   border: 1.5px solid var(--faint); border-radius: 12px;
 }
 .time-field:focus { border-color: var(--ink); outline: none; }
+
+/* ---------- leave at / arrive by switch ---------- */
+.mode-switch { display: inline-flex; align-self: flex-start; border: 1.5px solid var(--ink); border-radius: 18px;
+  overflow: hidden; }
+.mode-btn { min-height: 34px; margin: 0; padding: 0 14px; border: none; border-radius: 0; background: var(--bg);
+  color: var(--ink); font-size: 14px; font-weight: 500; cursor: pointer; }
+.mode-btn.on { background: var(--ink); color: #FFFFFF; --lumo-primary-text-color: #FFFFFF; font-weight: 700; }
+.leave-by { margin: 0; font-size: 17px; font-weight: 700; }
